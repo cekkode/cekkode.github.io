@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const {
     buildMessage,
+    classifyLinkIntent,
     enrichHref,
     enrichLinks
 } = require('./wa-enricher.js');
@@ -75,7 +76,7 @@ const twice = enrichHref(once, unicodeMessage, baseHref);
 assert.equal(twice, once);
 assertSingleMessage(twice);
 
-class FakeLink {
+class FakeNode {
     constructor(attributes) {
         this.attributes = { ...attributes };
     }
@@ -89,15 +90,56 @@ class FakeLink {
     }
 }
 
+class FakeLink extends FakeNode {
+    constructor(attributes, options = {}) {
+        super(attributes);
+        this.closestSelectors = new Set(options.closestSelectors || []);
+        this.descendants = options.descendants || [];
+    }
+
+    closest(selector) {
+        return selector
+            .split(',')
+            .some(item => this.closestSelectors.has(item.trim()))
+            ? this
+            : null;
+    }
+
+    querySelectorAll() {
+        return this.descendants;
+    }
+}
+
 const supportedLinks = [
     new FakeLink({
         href: 'https://wa.me/628111542354?source=cta',
         rel: 'sponsored'
+    }, {
+        closestSelectors: ['.whatsapp-floating'],
+        descendants: [new FakeNode({ src: '/whatsapp-icon.png', alt: 'whatsapp' })]
     }),
-    new FakeLink({ href: 'https://klik.example.id/chat' }),
+    new FakeLink({ href: 'https://klik.example.id/💬-chat' }),
     new FakeLink({ href: 'https://link.example.id/chat' }),
     new FakeLink({ href: 'https://what.example.id/chat' })
 ];
+const trackedTelephone = new FakeLink({
+    href: 'https://klik.example.id/📞-call'
+}, {
+    closestSelectors: ['.tlp-floating'],
+    descendants: [new FakeNode({ src: '/phone-icon.png', alt: 'whatsapp' })]
+});
+const directTelephone = new FakeLink({
+    href: 'tel:+628111542354',
+    target: '_self'
+}, {
+    closestSelectors: ['.tlp-floating']
+});
+const conflictingLink = new FakeLink({
+    href: 'https://wa.me/628111542354'
+}, {
+    closestSelectors: ['.tlp-floating'],
+    descendants: [new FakeNode({ src: '/whatsapp-icon.png' })]
+});
 const unrelatedLink = new FakeLink({
     href: 'https://example.com/about',
     target: '_self'
@@ -105,7 +147,13 @@ const unrelatedLink = new FakeLink({
 const fakeDocument = {
     title: 'Cubicle Kaca — ukuran & harga',
     querySelectorAll() {
-        return [...supportedLinks, unrelatedLink];
+        return [
+            ...supportedLinks,
+            trackedTelephone,
+            directTelephone,
+            conflictingLink,
+            unrelatedLink
+        ];
     }
 };
 const fakeWindow = {
@@ -128,6 +176,15 @@ assert.deepEqual(
 );
 assert.equal(unrelatedLink.getAttribute('href'), 'https://example.com/about');
 assert.equal(unrelatedLink.getAttribute('target'), '_self');
+assert.equal(trackedTelephone.getAttribute('href'), 'https://klik.example.id/📞-call');
+assert.equal(trackedTelephone.getAttribute('target'), null);
+assert.equal(directTelephone.getAttribute('href'), 'tel:+628111542354');
+assert.equal(directTelephone.getAttribute('target'), '_self');
+assert.equal(conflictingLink.getAttribute('href'), 'https://wa.me/628111542354');
+assert.equal(conflictingLink.getAttribute('target'), null);
+assert.equal(classifyLinkIntent(trackedTelephone, trackedTelephone.getAttribute('href'), baseHref), 'telephone');
+assert.equal(classifyLinkIntent(directTelephone, directTelephone.getAttribute('href'), baseHref), 'telephone');
+assert.equal(classifyLinkIntent(conflictingLink, conflictingLink.getAttribute('href'), baseHref), 'ambiguous');
 
 enrichLinks(fakeDocument, fakeWindow, 9);
 assert.deepEqual(
@@ -136,4 +193,4 @@ assert.deepEqual(
 );
 firstDocumentHrefs.forEach(href => assertSingleMessage(href));
 
-console.log('wa-enricher v0.11 tests passed');
+console.log('wa-enricher v0.12 tests passed');
