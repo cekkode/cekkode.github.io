@@ -4,7 +4,7 @@ window.FormSender = {
     send: function(form) {
         // 1. Cari Link WA di halaman
         const whatsappLinks = Array.from(
-            document.querySelectorAll('a[href*="klik."], a[href*="link."], a[href*="whatsapp."], a[href*="what."]')
+            document.querySelectorAll('a[href*="klik."], a[href*="link."], a[href*="whatsapp."], a[href*="what."], a[href*="wa.me/"]')
         ).filter(link => !link.href.includes('📞') && !decodeURIComponent(link.href).includes('📞'));
         
         const whatsappLink = whatsappLinks.find(link => link.href);
@@ -108,6 +108,9 @@ document.addEventListener('DOMContentLoaded', function() {
             // Validasi standar HTML5
             if (!this.checkValidity()) return;
             
+            // Cegah submit form native (halaman statis tanpa backend)
+            e.preventDefault();
+
             // Kirim WA langsung
             window.FormSender.send(this);
         });
